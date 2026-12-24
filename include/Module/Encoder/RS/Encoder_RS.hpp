@@ -20,7 +20,7 @@ template<typename B = int>
 class Encoder_RS : public Encoder<B>
 {
   public:
-    using S = B; // symbol to represent data
+    using S = B; // type used to store packed GF symbols
 
   protected:
     const int K_rs, N_rs, m;          // The RS size in symbols and the Galois Field size
@@ -30,12 +30,12 @@ class Encoder_RS : public Encoder<B>
     const std::vector<int>& index_of; // antilog table of GF(2**m)
     const std::vector<int>& g;        // coefficients of the generator polynomial, g(x)
     const std::vector<int>& mt;       // coefficients of the multiplication table in GF(2^m)
-    std::vector<S> bb;                // coefficients of redundancy polynomial x^(length-k) i(x) modulo g(x)
+    std::vector<int> bb;              // parity polynomial x^(length-k) i(x) modulo g(x)
     std::vector<S> packed_U_K;        // the source bits packed as GF(m) symbols
     std::vector<S> packed_X_N;        // the encoded bits packed as GF(m) symbols
 
   public:
-    // K and N are the RS size in symbols: K_rs and N_rs. K and N in bits are deduced as K = K_rs * m and N = N_rs * M
+    // K and N are the RS size in symbols: K_rs and N_rs. K and N in bits are deduced as K = K_rs * m and N = N_rs * m.
     Encoder_RS(const int& K, const int& N, const tools::RS_polynomial_generator& GF);
 
     virtual ~Encoder_RS() = default;
@@ -46,7 +46,7 @@ class Encoder_RS : public Encoder<B>
 
   protected:
     virtual void _encode(const B* U_K, B* X_N, const size_t frame_id);
-    virtual void __encode(const S* U_K, S* bb);
+    virtual void __encode(const S* U_K, int* parity);
 };
 }
 }

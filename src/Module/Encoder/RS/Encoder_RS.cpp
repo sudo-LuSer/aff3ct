@@ -1,3 +1,9 @@
+/*
+ * The SIMD Reed-Solomon kernels are adapted from
+ * https://github.com/sudo-LuSer/FFT_in_Finite_Fields_Reed_Solomon_Error_Correction.
+ * Copyright (c) 2026 Nasr-allah. See LICENSES/RS-implementation-MIT.txt.
+ */
+
 #include <algorithm>
 #include <climits>
 #include <numeric>

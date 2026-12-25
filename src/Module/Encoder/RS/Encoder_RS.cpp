@@ -1,14 +1,33 @@
+/*
+ * The SIMD Reed-Solomon kernels are adapted from
+ * https://github.com/sudo-LuSer/FFT_in_Finite_Fields_Reed_Solomon_Error_Correction.
+ * Copyright (c) 2026 Nasr-allah. See LICENSES/RS-implementation-MIT.txt.
+ */
+
 #include <algorithm>
 #include <climits>
 #include <numeric>
 #include <sstream>
 #include <streampu.hpp>
 #include <string>
+#include <type_traits>
+
+#include <mipp.h>
 
 #include "Module/Encoder/RS/Encoder_RS.hpp"
 
 using namespace aff3ct;
 using namespace aff3ct::module;
+
+namespace
+{
+template<typename S>
+inline int rs_symbol_to_int(const S value, const int field_mask)
+{
+    using U = typename std::make_unsigned<S>::type;
+    return static_cast<int>(static_cast<U>(value) & static_cast<U>(field_mask));
+}
+}
 
 template<typename B>
 Encoder_RS<B>::Encoder_RS(const int& K, const int& N, const tools::RS_polynomial_generator& GF)
@@ -62,15 +81,39 @@ Encoder_RS<B>::clone() const
 
 template<typename B>
 void
-Encoder_RS<B>::__encode(const S* U_K, S* par)
+Encoder_RS<B>::__encode(const S* U_K, int* parity)
 {
-    std::fill(par, par + this->n_rdncy, (S)0);
+    std::fill(parity, parity + this->n_rdncy, 0);
+
+    const int field_mask = (1 << this->m) - 1;
+    const int* const mt = this->mt.data();
+    constexpr int lanes = mipp::N<int>();
+
+    // The feedback recurrence is sequential over message symbols. For each
+    // feedback value, however, the parity taps are independent and can be
+    // updated in parallel. Process high indices first to preserve the old
+    // par[j - 1] values required by the recurrence.
     for (auto i = this->K_rs - 1; i >= 0; --i)
     {
-        const auto feedback = U_K[i] ^ par[this->n_rdncy - 1];
-        for (auto j = this->n_rdncy - 1; j > 0; --j)
-            par[j] = par[j - 1] ^ mt[feedback * this->n_rdncy + j];
-        par[0] = mt[feedback * this->n_rdncy];
+        const int feedback = rs_symbol_to_int(U_K[i], field_mask) ^ parity[this->n_rdncy - 1];
+        const int* const products = mt + static_cast<size_t>(feedback) * this->n_rdncy;
+
+        int end = this->n_rdncy;
+        while (end - 1 >= lanes)
+        {
+            const int start = end - lanes;
+            mipp::Reg<int> previous;
+            mipp::Reg<int> generator_product;
+            previous.load(parity + start - 1);
+            generator_product.load(products + start);
+            (previous ^ generator_product).store(parity + start);
+            end = start;
+        }
+
+        for (auto j = end - 1; j > 0; --j)
+            parity[j] = parity[j - 1] ^ products[j];
+
+        parity[0] = products[0];
     }
 }
 
@@ -80,12 +123,12 @@ Encoder_RS<B>::_encode(const B* U_K, B* X_N, const size_t /*frame_id*/)
 {
     spu::tools::Bit_packer::pack(U_K, this->packed_U_K.data(), this->K, 1, false, this->m);
 
-    // generate the parity bits
+    // Generate the parity symbols (MIPP-vectorized over the parity taps).
     this->__encode(this->packed_U_K.data(), this->bb.data());
 
     spu::tools::Bit_packer::unpack(this->bb.data(), X_N, this->n_rdncy_bits, 1, false, this->m);
 
-    // copy the sys bits at the end of the codeword
+    // Copy the systematic bits at the end of the codeword.
     std::copy(U_K, U_K + this->K, X_N + this->n_rdncy_bits);
 }
 
@@ -95,11 +138,14 @@ Encoder_RS<B>::is_codeword(const B* X_N)
 {
     spu::tools::Bit_packer::pack(X_N, this->packed_X_N.data(), this->N, 1, false, this->m);
 
-    this->__encode(this->packed_X_N.data() + this->n_rdncy, this->bb.data()); // encode the systematic bits
+    // Encode the systematic symbols and compare them with the received parity.
+    this->__encode(this->packed_X_N.data() + this->n_rdncy, this->bb.data());
 
+    const int field_mask = (1 << this->m) - 1;
     auto p = 0;
-    while (p < this->n_rdncy && (this->packed_X_N[p] == this->bb[p]))
-        p++; // compare the parity parts
+    while (p < this->n_rdncy &&
+           (rs_symbol_to_int(this->packed_X_N[p], field_mask) == this->bb[p]))
+        p++;
 
     return p == this->n_rdncy;
 }

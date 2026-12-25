@@ -10,8 +10,6 @@
 #include "Module/Decoder/RS/Decoder_RS.hpp"
 #include "Tools/Code/RS/RS_polynomial_generator.hpp"
 
-/* source : http://www.eccpage.com/  */
-
 namespace aff3ct
 {
 namespace module
@@ -20,21 +18,27 @@ template<typename B = int, typename R = float>
 class Decoder_RS_std : public Decoder_RS<B, R>
 {
   public:
-    using typename Decoder_RS<B, R>::S; // symbol to represent data
+    using typename Decoder_RS<B, R>::S; // type used to store packed GF symbols
 
   private:
-    const int t2;
+    const int reduction;
+    const int field_mask;
 
-    std::vector<std::vector<int>> elp;
-    std::vector<int> discrepancy;
-    std::vector<int> l;
-    std::vector<int> u_lu;
-    std::vector<int> s;
-    std::vector<int> loc;
-    std::vector<int> root;
-    std::vector<int> reg;
-    std::vector<int> z;
-    std::vector<int> err;
+    std::vector<int> received;
+    std::vector<int> syndromes;
+    std::vector<int> locator;
+    std::vector<int> previous;
+    std::vector<int> saved;
+    std::vector<int> omega;
+    std::vector<int> derivative;
+    std::vector<int> alpha_inv;
+    std::vector<int> error_positions;
+    std::vector<int> error_points;
+    std::vector<int> error_values;
+    std::vector<int> discrepancy_c;
+    std::vector<int> discrepancy_s;
+    std::vector<int> discrepancy_products;
+    std::vector<int> evaluations;
 
   public:
     Decoder_RS_std(const int& K, const int& N, const tools::RS_polynomial_generator& GF);
